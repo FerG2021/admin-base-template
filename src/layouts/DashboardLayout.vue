@@ -1,4 +1,111 @@
+<script>
+import { mapActions, mapState } from 'pinia';
+import Button from 'primevue/button';
+import { useAuthStore } from '@/stores/auth';
+import { useTenantStore } from '@/stores/tenant';
+import { useUiStore } from '@/stores/ui';
+import { getEcho } from '@/services/echo';
+import Toast from 'primevue/toast';
+import { subscribeModulesToChannel, unsubscribeModulesFromChannel } from '@/modules/modules';
+
+export default {
+    name: 'DashboardLayout',
+    components: {
+        PrimeButton: Button,
+        Toast
+    },
+    data() {
+        return {
+            mobileNavOpen: false
+        };
+    },
+    computed: {
+        ...mapState(useUiStore, ['sidebarCollapsed']),
+        ...mapState(useAuthStore, ['user', 'token', 'tenantId']),
+        ...mapState(useTenantStore, ['currentTenant', 'sidebarItems', 'enabledModules']),
+        tenantName() {
+            return this.currentTenant?.name || 'Panel SaaS';
+        },
+        tenantTitle() {
+            return this.currentTenant?.title || this.tenantName;
+        },
+        tenantSubtitle() {
+            return this.currentTenant?.subtitle || '';
+        },
+        tenantLogo() {
+            return this.currentTenant?.logo || '';
+        },
+        tenantBadge() {
+            return this.currentTenant?.logoText || this.tenantName.slice(0, 2).toUpperCase();
+        }
+    },
+    mounted() {
+        useTenantStore().applyTenantTheme();
+        this.connectTenantChannel();
+    },
+    beforeUnmount() {
+        this.leaveTenantChannel();
+    },
+    methods: {
+        ...mapActions(useUiStore, ['toggleSidebar']),
+        ...mapActions(useAuthStore, ['restoreEcho', 'logout']),
+        ...mapActions(useTenantStore, ['resetTenant']),
+        toggleNavigation() {
+            if (window.matchMedia('(max-width: 767px)').matches) {
+                this.mobileNavOpen = !this.mobileNavOpen;
+                return;
+            }
+
+            this.toggleSidebar();
+        },
+        closeMobileNav() {
+            this.mobileNavOpen = false;
+        },
+        handleLogout() {
+            this.logout();
+            this.resetTenant();
+            this.$router.push({ name: 'login' });
+        },
+        connectTenantChannel() {
+            if (!this.token || !this.tenantId) {
+                return;
+            }
+
+            let echo = getEcho();
+            if (!echo) {
+                this.restoreEcho();
+                echo = getEcho();
+            }
+
+            const channel = echo.private(`tenant.${this.tenantId}`);
+
+            // Eventos globales del panel
+            channel.listen('.notification.sent', (payload) => {
+                this.$toast.add({
+                    severity: 'info',
+                    summary: 'Nueva notificación',
+                    detail: payload.message,
+                    life: 5000
+                });
+            });
+
+            // Eventos propios de cada módulo habilitado para este tenant
+            subscribeModulesToChannel(channel, this.enabledModules);
+        },
+        leaveTenantChannel() {
+            const echo = getEcho();
+            if (echo && this.tenantId) {
+                const channel = echo.private(`tenant.${this.tenantId}`);
+                unsubscribeModulesFromChannel(channel, this.enabledModules);
+                echo.leave(`tenant.${this.tenantId}`);
+            }
+        }
+    }
+};
+</script>
+
 <template>
+    <Toast position="top-right" severity="success" />
     <div class="dashboard-shell">
         <button
             v-if="mobileNavOpen"
@@ -13,12 +120,7 @@
             :class="['sidebar', { collapsed: sidebarCollapsed, 'mobile-open': mobileNavOpen }]"
         >
             <div class="sidebar-brand">
-                <img
-                    v-if="tenantLogo"
-                    :src="tenantLogo"
-                    class="brand-logo"
-                    :alt="tenantTitle"
-                />
+                <img v-if="tenantLogo" :src="tenantLogo" class="brand-logo" :alt="tenantTitle" />
                 <span v-else class="brand-badge">{{ tenantBadge }}</span>
                 <div v-if="!sidebarCollapsed || mobileNavOpen" class="brand-copy">
                     <span class="brand-name">{{ tenantTitle }}</span>
@@ -75,75 +177,12 @@
     </div>
 </template>
 
-<script>
-import { mapActions, mapState } from 'pinia';
-import Button from 'primevue/button';
-import { useAuthStore } from '@/stores/auth';
-import { useTenantStore } from '@/stores/tenant';
-import { useUiStore } from '@/stores/ui';
-
-export default {
-    name: 'DashboardLayout',
-    components: {
-        PrimeButton: Button
-    },
-    data() {
-        return {
-            mobileNavOpen: false
-        };
-    },
-    computed: {
-        ...mapState(useUiStore, ['sidebarCollapsed']),
-        ...mapState(useAuthStore, ['user']),
-        ...mapState(useTenantStore, ['currentTenant', 'sidebarItems']),
-        tenantName() {
-            return this.currentTenant?.name || 'Panel SaaS';
-        },
-        tenantTitle() {
-            return this.currentTenant?.title || this.tenantName;
-        },
-        tenantSubtitle() {
-            return this.currentTenant?.subtitle || '';
-        },
-        tenantLogo() {
-            return this.currentTenant?.logo || '';
-        },
-        tenantBadge() {
-            return this.currentTenant?.logoText || this.tenantName.slice(0, 2).toUpperCase();
-        }
-    },
-    mounted() {
-        useTenantStore().applyTenantTheme();
-    },
-    methods: {
-        ...mapActions(useUiStore, ['toggleSidebar']),
-        ...mapActions(useAuthStore, ['logout']),
-        ...mapActions(useTenantStore, ['clearTenant']),
-        toggleNavigation() {
-            if (window.matchMedia('(max-width: 767px)').matches) {
-                this.mobileNavOpen = !this.mobileNavOpen;
-                return;
-            }
-
-            this.toggleSidebar();
-        },
-        closeMobileNav() {
-            this.mobileNavOpen = false;
-        },
-        handleLogout() {
-            this.logout();
-            this.clearTenant();
-            this.$router.push({ name: 'login' });
-        }
-    }
-};
-</script>
-
 <style scoped>
 .dashboard-shell {
     display: flex;
-    min-height: 100vh;
-    min-height: 100dvh;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
 }
 
 .sidebar {
@@ -249,6 +288,7 @@ export default {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    min-height: 0;
     background-color: #f8fafc;
 }
 
@@ -278,7 +318,10 @@ export default {
     padding: 1.5rem;
     flex: 1;
     min-width: 0;
-    overflow-x: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 .sidebar-backdrop {

@@ -2,7 +2,7 @@ export default [
     {
         path: 'clients',
         name: 'clients-list',
-        component: () => import('./views/Clients.vue'),
+        component: () => import('../views/ClientsListView.vue'),
         meta: {
             moduleKey: 'clients'
         }

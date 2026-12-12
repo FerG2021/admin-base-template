@@ -35,3 +35,27 @@ export function getAccountDefinition(accountKey) {
     }
     return entry;
 }
+
+const accountLoaders = import.meta.glob('./*/*.account.js');
+const modulesLoaders = import.meta.glob('./*/modules.configuration.*.js');
+
+export async function loadAccountConfig(slug) {
+    const accountPath = `./${slug}/${slug}.account.js`;
+    const modulesPath = `./${slug}/modules.configuration.${slug}.js`;
+
+    if (!accountLoaders[accountPath]) {
+        throw new Error(`Cuenta no encontrada: ${slug}`);
+    }
+
+    const [accountMod, modulesMod] = await Promise.all([
+        accountLoaders[accountPath](),
+        modulesLoaders[modulesPath]
+            ? modulesLoaders[modulesPath]()
+            : Promise.resolve({ default: { enabled: [], overrides: {} } })
+    ]);
+
+    return {
+        account: accountMod.default,
+        modules: modulesMod.default
+    };
+}

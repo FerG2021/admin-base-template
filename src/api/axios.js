@@ -12,17 +12,10 @@ const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
-    const authStore = useAuthStore();
-    const tenantStore = useTenantStore();
-
-    if (authStore.token) {
-        config.headers.Authorization = `Bearer ${authStore.token}`;
+    const token = localStorage.getItem('auth_token');
+    if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
     }
-
-    if (tenantStore.currentTenant?.id) {
-        config.headers['X-Tenant-ID'] = tenantStore.currentTenant.id;
-    }
-
     return config;
 });
 
@@ -30,11 +23,19 @@ apiClient.interceptors.response.use(
     (response) => response,
     (error) => {
         const status = error.response?.status;
+        const requestUrl = error.config?.url || '';
+        const isAuthEndpoint = requestUrl.includes('/logout') || requestUrl.includes('/login');
 
-        if (status === 401) {
+        if (status === 401 && !isAuthEndpoint) {
             const authStore = useAuthStore();
+            const tenantStore = useTenantStore();
+
             authStore.logout();
-            router.push({ name: 'login' });
+            tenantStore.resetTenant();
+
+            if (router.currentRoute.value.name !== 'login') {
+                router.push({ name: 'login' });
+            }
         } else if (status === 403) {
             router.push({ name: 'forbidden' });
         }

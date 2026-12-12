@@ -1,4 +1,4 @@
-import logo from './Arka Digital - Isotipo.svg';
+import logo from './assets/logo.svg';
 
 export default {
     accountKey: 'arka',

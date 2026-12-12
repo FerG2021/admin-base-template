@@ -1,3 +1,5 @@
+import dataRecordClients from '@/modules/clients/clients.dataRecord';
+
 export default {
     label: 'Clientes',
     icon: 'pi pi-users',
@@ -6,5 +8,6 @@ export default {
     title: 'Clientes',
     subtitle: 'Gestión de clientes',
     allowCreate: true,
-    pageSize: 15
+    pageSize: 15,
+    dataRecord: dataRecordClients
 };

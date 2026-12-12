@@ -1,3 +1,8 @@
+import clientsArkaConfig from './modules/clients.arka.configuration.js';
+
 export default {
-    disabledModules: ['example']
+    enabled: ['clients'],
+    overrides: {
+        clients: clientsArkaConfig
+    }
 };

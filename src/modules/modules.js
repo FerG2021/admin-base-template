@@ -5,6 +5,7 @@ const accountModuleConfigFiles = import.meta.glob(
     '../config/accounts/*/modules.configuration.*.js',
     { eager: true }
 );
+const moduleRealtimeFiles = import.meta.glob('./*/*.js', { eager: true });
 
 function extractModuleKeyFromPath(filePath) {
     // Ejemplo: "./clients/clients.routes.js" -> "clients"
@@ -118,4 +119,24 @@ export function getDiscoveredModuleKeys() {
         if (key) keys.add(key);
     }
     return Array.from(keys).sort();
+}
+
+function getRealtimeModules(enabledModules = []) {
+    return Object.values(moduleRealtimeFiles)
+        .map((mod) => mod.default)
+        .filter(
+            (mod) => mod && typeof mod.subscribe === 'function' && enabledModules.includes(mod.key)
+        );
+}
+
+export function subscribeModulesToChannel(channel, enabledModules = []) {
+    getRealtimeModules(enabledModules).forEach((mod) => {
+        mod.subscribe(channel);
+    });
+}
+
+export function unsubscribeModulesFromChannel(channel, enabledModules = []) {
+    getRealtimeModules(enabledModules).forEach((mod) => {
+        mod.unsubscribe(channel);
+    });
 }

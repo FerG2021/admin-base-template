@@ -1,69 +1,103 @@
 import { defineStore } from 'pinia';
-import { getAccountDefinition } from '@/config/accounts/accounts';
-import { getAvailableModules, getResolvedModuleConfig, isModuleEnabled } from '@/modules/modules';
+import { loadAccountConfig } from '@/config/accounts/accounts.js';
+import { getAllModuleRoutes, getResolvedModuleConfig } from '@/modules/modules.js';
 
-const savedAccountKey = localStorage.getItem('account_key');
+function deepMerge(target, source) {
+    const output = { ...target };
 
-function buildAccountState(accountKey) {
-    if (!accountKey) {
-        return {
-            accountKey: null,
-            currentTenant: null
-        };
+    for (const key of Object.keys(source || {})) {
+        const sourceVal = source[key];
+        const targetVal = target[key];
+
+        if (
+            sourceVal &&
+            typeof sourceVal === 'object' &&
+            !Array.isArray(sourceVal) &&
+            targetVal &&
+            typeof targetVal === 'object' &&
+            !Array.isArray(targetVal)
+        ) {
+            output[key] = deepMerge(targetVal, sourceVal);
+        } else {
+            output[key] = sourceVal;
+        }
     }
 
-    try {
-        const definition = getAccountDefinition(accountKey);
-        return {
-            accountKey: definition.accountKey,
-            currentTenant: definition.tenant || null
-        };
-    } catch {
-        return {
-            accountKey: null,
-            currentTenant: null
-        };
-    }
+    return output;
 }
 
 export const useTenantStore = defineStore('tenant', {
-    state: () => buildAccountState(savedAccountKey),
+    state: () => ({
+        slug: null,
+        account: null,
+        enabledModules: [],
+        moduleOverrides: {}
+    }),
+
     getters: {
-        hasTenant: (state) => !!state.accountKey && !!state.currentTenant,
-        primaryColor: (state) => state.currentTenant?.primaryColor || '#0F172A',
-        textColor: (state) => state.currentTenant?.textColor || '#FFFFFF',
-        sidebarItems: (state) =>
-            getAvailableModules(state.accountKey)
-                .filter((module) => module.enabled && module.showInSidebar !== false)
-                .filter((module) => module.routeName)
-                .map((module) => ({ ...module, moduleKey: module.key })),
+        hasTenant: (state) => !!state.slug && !!state.account?.tenant,
+        currentTenant: (state) => state.account?.tenant || null,
+        primaryColor: (state) => state.account?.tenant?.primaryColor || '#0F172A',
+        textColor: (state) => state.account?.tenant?.textColor || '#FFFFFF',
+        sidebarItems: (state) => {
+            const routes = getAllModuleRoutes();
+
+            return state.enabledModules
+                .map((moduleKey) => {
+                    const baseConfig = getResolvedModuleConfig(moduleKey, state.slug);
+                    const config = deepMerge(baseConfig, state.moduleOverrides[moduleKey] || {});
+                    const route = routes.find((entry) => entry.meta?.moduleKey === moduleKey);
+
+                    if (config.enabled === false || config.showInSidebar === false || !route?.name) {
+                        return null;
+                    }
+
+                    return {
+                        ...config,
+                        key: moduleKey,
+                        moduleKey,
+                        label: config.label || config.title || moduleKey,
+                        icon: config.icon || 'pi pi-circle',
+                        routeName: config.routeName || route.name
+                    };
+                })
+                .filter(Boolean);
+        },
         defaultRouteName() {
             return this.sidebarItems[0]?.routeName || 'forbidden';
-        }
-    },
-    actions: {
-        loadAccountConfig(accountKey) {
-            const definition = getAccountDefinition(accountKey);
-            this.accountKey = definition.accountKey;
-            this.currentTenant = definition.tenant || null;
+        },
+        isModuleEnabled: (state) => (moduleKey) => {
+            return state.enabledModules.includes(moduleKey);
+        },
 
-            localStorage.setItem('account_key', this.accountKey);
+        getModuleConfig:
+            (state) =>
+            (moduleKey, defaultConfig = {}) => {
+                const baseConfig = getResolvedModuleConfig(moduleKey, state.slug);
+                const override = state.moduleOverrides[moduleKey] || {};
+                return deepMerge(deepMerge(baseConfig, defaultConfig), override);
+            }
+    },
+
+    actions: {
+        async loadTenant(slug) {
+            const { account, modules } = await loadAccountConfig(slug);
+
+            this.slug = slug;
+            this.account = account;
+            this.enabledModules = modules.enabled || [];
+            this.moduleOverrides = modules.overrides || {};
             this.applyTenantTheme();
         },
-        isModuleEnabled(moduleKey) {
-            if (!moduleKey) {
-                return true;
-            }
-            return isModuleEnabled(moduleKey, this.accountKey);
+
+        resetTenant() {
+            this.slug = null;
+            this.account = null;
+            this.enabledModules = [];
+            this.moduleOverrides = {};
+            this.applyTenantTheme();
         },
-        getModuleConfig(moduleKey) {
-            return getResolvedModuleConfig(moduleKey, this.accountKey);
-        },
-        clearTenant() {
-            this.accountKey = null;
-            this.currentTenant = null;
-            localStorage.removeItem('account_key');
-        },
+
         applyTenantTheme() {
             document.documentElement.style.setProperty('--tenant-primary', this.primaryColor);
             document.documentElement.style.setProperty('--tenant-text', this.textColor);
